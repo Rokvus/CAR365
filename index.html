@@ -15,6 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Журнал авто">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<style>html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}body{overscroll-behavior-y:none}button,a,select,textarea,input{touch-action:manipulation}input,select,textarea{font-size:max(16px,1em)}@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}</style>
 <title>Журнал авто</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;500&family=Manrope:wght@300;400;600&display=swap">
 <style>
@@ -886,7 +887,7 @@ const save=()=>{
   clearTimeout(idbT);idbT=setTimeout(writeIdb,200);
   maybeSnap();askPersist();
   if(!okLS){warnLS=true;toast("Не удалось сохранить. Скачай копию в «Авто»")}
-  if(dbDoc){clearTimeout(tmr);tmr=setTimeout(()=>{const js=JSON.stringify(S,stripPh);dbDoc.set({s:js}).then(()=>{warnDB=false}).catch(()=>{if(!warnDB){warnDB=true;toast("Синхронизация не удалась, данные пока только на этом устройстве")}})},500)}
+  if(dbDoc){clearTimeout(tmr);tmr=setTimeout(()=>{try{Cloud.push()}catch(e){}},500)}
 };
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&idbT)writeIdb()});addEventListener("pagehide",()=>{if(idbT)writeIdb()});
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"),fd=s=>s.split("-").reverse().join(".");
@@ -1034,7 +1035,7 @@ $("#rows").onclick=e=>{
  save();rebuild();list();
  toast("Трата удалена",()=>{if(isU)S.added.push(it);else S.removed=S.removed.filter(y=>y!==id);save();rebuild();list()})
 };
-let tt;function toast(m,undo){const e=$("#ts");e.innerHTML=esc(String(m))+(undo?'<button id="tu">Отменить</button>':"");e.classList.add("on");if(undo)$("#tu").onclick=()=>{undo();e.classList.remove("on")};clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("on"),6000)}
+let tt;function toast(m,undo){const e=$("#ts");e.innerHTML=esc(String(m))+(undo?'<button id="tu">Отменить</button>':"");e.classList.add("on");if(undo)$("#tu").onclick=()=>{undo();e.classList.remove("on")};clearTimeout(tt);tt=setTimeout(()=>e.classList.remove("on"),undo?4500:2200)}
 
 // ===== export =====
 async function download(name, text, type){
@@ -1149,7 +1150,7 @@ const gen=()=>{const a=new Uint8Array(32);crypto.getRandomValues(a);return[...a]
 const lastTs=()=>+lget(K.ts)||0,hashKey=()=>{const m=String(location.hash).match(/[#&]k=([A-Za-z0-9-]+)/);return m?norm(m[1]):""};
 function setKey(k){key=k;lset(K.key,k);try{if(location.hash!=="#k="+k)history.replaceState(null,"",location.pathname+location.search+"#k="+k)}catch(e){}}
 async function rpc(fn,args){
- const r=await fetch(DB_CONFIG.url+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:DB_CONFIG.anonKey,Authorization:"Bearer "+DB_CONFIG.anonKey},body:JSON.stringify(args)});
+ const r=await fetch(DB_CONFIG.url+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"Content-Type":"application/json",apikey:DB_CONFIG.anonKey,Authorization:"Bearer "+DB_CONFIG.anonKey},body:JSON.stringify(args),keepalive:document.visibilityState==="hidden"&&JSON.stringify(args).length<60000});
  if(!r.ok){let m="";try{m=(await r.json()).message||""}catch(e){}throw new Error(m||"HTTP "+r.status)}
  const t=await r.text();return t?JSON.parse(t):null}
 const row=async(id,k)=>{const r=await rpc("journal_get",{p_key:k||key,p_car:id});return Array.isArray(r)&&r[0]||null};
@@ -1193,9 +1194,9 @@ async function photos(){
  ui_status();
  if(pulled){let done=true;try{done=sessionStorage.getItem("carjournal_phr")==="1";sessionStorage.setItem("carjournal_phr","1")}catch(e){}if(!done)location.reload()}}
 /* интерфейс */
-const CSS="#cloudAuth{position:fixed;inset:0;z-index:99999;background:rgba(5,7,10,.78);backdrop-filter:blur(8px);display:grid;place-items:center;padding:20px;overflow:auto}#cloudAuth .ca-box{width:100%;max-width:380px;background:var(--bg2);color:var(--tx);border:1px solid var(--line);border-radius:26px;padding:24px;font:400 14px Manrope,sans-serif}#cloudAuth h3{margin:0 0 8px;font:600 17px Manrope,sans-serif}#cloudAuth p{margin:0 0 14px;color:var(--mut);line-height:1.5;font-size:13px}#cloudAuth .ca-key{font:600 15px ui-monospace,Menlo,monospace;letter-spacing:.04em;word-break:break-all;line-height:1.6;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;user-select:all}#cloudAuth input[type=text],#cloudAuth input[type=password]{box-sizing:border-box;width:100%;margin:0 0 10px;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:400 14px ui-monospace,Menlo,monospace}#cloudAuth .ca-msg{min-height:18px;margin:2px 0 8px;font-size:12.5px;color:var(--ac)}#cloudAuth .ca-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}#cloudAuth hr{border:0;border-top:1px solid var(--line);margin:16px 0}";
+const CSS="#cloudAuth{position:fixed;inset:0;z-index:99999;background:rgba(5,7,10,.82);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto;overscroll-behavior:contain;animation:caF .22s ease-out}#cloudAuth .ca-box{width:100%;max-width:400px;max-height:100%;overflow:auto;background:var(--bg2);color:var(--tx);border:1px solid var(--line);border-radius:26px;padding:24px;font:400 15px/1.45 Manrope,sans-serif;animation:caU .3s cubic-bezier(.2,.8,.2,1)}@keyframes caF{from{opacity:0}to{opacity:1}}@keyframes caU{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}#cloudAuth h3{margin:0 0 10px;font:600 19px Manrope,sans-serif}#cloudAuth p{margin:0 0 14px;color:var(--mut);font-size:14px}#cloudAuth ol{margin:0 0 18px;padding:0;list-style:none;display:grid;gap:12px}#cloudAuth li{display:flex;gap:12px;align-items:flex-start;color:var(--mut);font-size:14px}#cloudAuth li i{flex:none;width:24px;height:24px;border-radius:50%;background:var(--bg);border:1px solid var(--line);color:var(--ac);font:600 12px/22px Manrope,sans-serif;text-align:center;font-style:normal}#cloudAuth li b{color:var(--tx)}#cloudAuth .ca-key{font:600 15px ui-monospace,Menlo,monospace;letter-spacing:.04em;word-break:break-all;line-height:1.6;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;user-select:all;-webkit-user-select:all}#cloudAuth input[type=text],#cloudAuth input[type=password]{box-sizing:border-box;width:100%;margin:0 0 10px;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:400 16px ui-monospace,Menlo,monospace}#cloudAuth .ca-msg{min-height:18px;margin:0 0 8px;font-size:13px;color:var(--ac)}#cloudAuth button{width:100%;min-height:48px;margin:0 0 8px;justify-content:center;touch-action:manipulation}#cloudAuth button:disabled{opacity:.45}#cloudAuth hr{border:0;border-top:1px solid var(--line);margin:16px 0}@media(prefers-reduced-motion:reduce){#cloudAuth,#cloudAuth .ca-box{animation:none}}";
 function modal(html){if($("#cloudAuth"))return null;if(!$("#cloudAuthCss")){const s=document.createElement("style");s.id="cloudAuthCss";s.textContent=CSS;document.head.appendChild(s)}const o=document.createElement("div");o.id="cloudAuth";o.innerHTML='<div class="ca-box">'+html+'</div>';document.body.appendChild(o);return o}
-function ui_status(){const b=$("#cloudBtn");if(b)b.style.display=ON?"":"none";try{renderSafety()}catch(e){}}
+let ut=0;function ui_status(){clearTimeout(ut);ut=setTimeout(()=>{const b=$("#cloudBtn");if(b)b.style.display=ON?"":"none";try{renderSafety()}catch(e){}},120)}
 async function connect(raw,o){
  const msg=t=>{$("#caMsg").textContent=t},k=norm(raw);
  if(k.length<24)return msg("Ключ слишком короткий — вставь его целиком");
@@ -1205,17 +1206,22 @@ async function connect(raw,o){
  if(key&&!confirm("Подключить журнал по этому ключу? Данные этого устройства объединятся с ним."))return;
  setKey(k);lset(K.ack,"1");lset(K.ts,"0");lset(K.pm,"{}");lset(K.pp,"[]");dbDoc=null;o.remove();init()}
 function welcome(){
- const o=modal('<h3>Журнал авто</h3><p>Если журнал уже вёлся, подставь ключ восстановления: менеджер паролей может сделать это сам.</p><form id="caForm" autocomplete="on"><input type="text" name="username" value="car-journal" autocomplete="username" readonly tabindex="-1" style="position:absolute;opacity:0;height:1px;width:1px;pointer-events:none"><input id="caIn" type="password" name="password" autocomplete="current-password" placeholder="Ключ восстановления" spellcheck="false" autocapitalize="characters"><div class="ca-msg" id="caMsg"></div><button class="btn" type="submit">Подключить журнал</button></form><hr><p style="margin-bottom:10px">Первый раз здесь? Создадим новый журнал и ключ к нему.</p><button class="gh" id="caNew" style="padding-left:0">Начать новый журнал</button>');
+ const o=modal('<div id="caA"><h3>Журнал авто</h3><p>Траты, фото и узлы хранятся в облаке и доступны с любого устройства. Пароль придумывать не нужно: у тебя будет личный ключ.</p><ol><li><i>1</i><span><b>Ключ создаётся сам.</b> Это длинный код вместо пароля.</span></li><li><i>2</i><span><b>Сохрани его</b> в Заметки или менеджер паролей.</span></li><li><i>3</i><span><b>По ключу</b> журнал открывается на новом телефоне или после очистки браузера.</span></li></ol><button class="btn" id="caNew">Создать новый журнал</button><button class="gh" id="caHave">У меня уже есть ключ</button></div><div id="caB" style="display:none"><h3>Ввод ключа</h3><p>Вставь ключ, который сохранял раньше. Менеджер паролей может подставить его сам.</p><form id="caForm" autocomplete="on"><input type="text" name="username" value="car-journal" autocomplete="username" readonly tabindex="-1" style="position:absolute;opacity:0;height:1px;width:1px;pointer-events:none"><input id="caIn" type="password" name="password" autocomplete="current-password" placeholder="Ключ восстановления" spellcheck="false" autocapitalize="characters"><div class="ca-msg" id="caMsg"></div><button class="btn" type="submit">Подключить журнал</button></form><button class="gh" id="caBack">Назад</button></div>');
  if(!o)return;
+ const A=$("#caA"),B=$("#caB");
+ $("#caHave").onclick=()=>{A.style.display="none";B.style.display="";try{$("#caIn").focus()}catch(e){}};
+ $("#caBack").onclick=()=>{B.style.display="none";A.style.display=""};
  $("#caForm").onsubmit=e=>{e.preventDefault();connect($("#caIn").value,o)};
  $("#caNew").onclick=()=>{setKey(gen());lset(K.ack,"");o.remove();init()}}
 function manage(first){
  if(!key)return;
- const o=modal('<h3>'+(first?"Сохрани ключ восстановления":"Ключ и облако")+'</h3><p>'+(first?"Журнал уже сохраняется в облаке. ":"")+'Ключ — единственный способ вернуть данные на новом устройстве или после очистки браузера. Сохрани его в заметки или менеджер паролей и никому не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><div class="ca-row"><button class="btn" id="caCopy">Скопировать</button><button class="gh" id="caClose">'+(first?"Я сохранил ключ":"Закрыть")+'</button></div><hr><p>Уже есть ключ с другого устройства? Вставь его сюда.</p><input id="caIn" type="text" placeholder="XXXX-XXXX-…" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="ca-msg" id="caMsg"></div><button class="gh" id="caUse" style="padding-left:0">Подключить этот ключ</button>');
+ const o=modal(first?'<h3>Сохрани ключ</h3><p>Без него журнал не вернуть на новом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button>'+(navigator.share?'<button class="gh" id="caShare">Отправить в Заметки…</button>':'')+'<p style="margin:6px 0 12px">Вставь ключ в Заметки или менеджер паролей, потом нажми «Готово».</p><button class="btn" id="caClose" disabled>Готово</button>':'<h3>Ключ и облако</h3><p>Этот ключ открывает журнал на любом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button><button class="gh" id="caClose">Закрыть</button><hr><p>Есть ключ с другого устройства? Вставь его сюда.</p><input id="caIn" type="text" placeholder="XXXX-XXXX-…" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="ca-msg" id="caMsg"></div><button class="gh" id="caUse">Подключить этот ключ</button>');
  if(!o)return;
- $("#caCopy").onclick=async()=>{try{await navigator.clipboard.writeText(fmt(key));toast("Ключ скопирован")}catch(e){toast("Выдели ключ и скопируй вручную")}};
+ const ok=()=>{const c=$("#caClose");if(c)c.disabled=false};
+ $("#caCopy").onclick=async()=>{try{await navigator.clipboard.writeText(fmt(key));toast("Ключ скопирован")}catch(e){toast("Выдели ключ и скопируй")}ok()};
+ const sh=$("#caShare");if(sh)sh.onclick=()=>{navigator.share({title:"Ключ журнала авто",text:fmt(key)}).then(ok).catch(()=>{})};
  $("#caClose").onclick=()=>{if(first)lset(K.ack,"1");o.remove()};
- $("#caUse").onclick=()=>connect($("#caIn").value,o)}
+ const u=$("#caUse");if(u)u.onclick=()=>connect($("#caIn").value,o)}
 async function init(){
  if(!ON||busy)return;busy=true;
  try{
@@ -1226,14 +1232,19 @@ async function init(){
   ui_status();
   if(lget(K.ack)!=="1")setTimeout(()=>manage(true),900)
  }finally{busy=false}}
+let rt=0,rn=0,failed=false;
+async function push(){clearTimeout(rt);if(!key||!dbDoc)return;
+ try{await doc.set({s:JSON.stringify(S,stripPh)});rn=0;if(failed){failed=false;toast("Облако синхронизировано")}}
+ catch(e){err=true;if(!failed){failed=true;toast("Нет связи: данные сохранены на устройстве")}rn++;rt=setTimeout(push,Math.min(60000,3000*2**rn));ui_status()}}
+const flush=()=>{if(ON&&key&&dbDoc&&S.ts>lastTs())push()};
 const status=()=>!ON?"Облако не подключено.":!key?"Облако: нужен ключ восстановления.":"Облако: <b>включено</b>"+(err?" · <b>последняя синхронизация не удалась</b>":" · данные синхронизируются сами")+(ph.total?" · фото сцен в облаке: <b>"+ph.have+" из "+ph.total+"</b>"+(pherr?" (есть ошибки)":""):"")+". Ключ восстановления — в «Ключ и облако».";
-const api={init,status,
+const api={init,status,push,
  open(){if(!ON)return toast("Облако не подключено");key?manage(false):welcome()},
  meta(o){if(!ON||!key||!dbDoc||!o||!o.done)return;clearTimeout(mt);mt=setTimeout(()=>put(CAR,{p_setup:o}).catch(()=>{err=true}),800)},
  cars(a){if(!ON||!key||!dbDoc)return;put("_cars",{p_state:{list:a}}).catch(()=>{err=true})},
  photo(k,d){if(!ON)return;setPend(jget(K.pp,[]).concat(k));if(!key||!dbDoc)return;q=q.then(()=>up(k,d)).then(()=>{pherr=false;ui_status()}).catch(e=>{pherr=true;console.warn("photo",e)})}};
 const b=$("#cloudBtn");if(b)b.onclick=api.open;
-addEventListener("online",()=>{if(ON&&key&&!dbDoc)init()});
+addEventListener("online",()=>{if(ON&&key){dbDoc?flush():init()}});addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flush()});addEventListener("pagehide",flush);
 ui_status();setTimeout(init,0);
 return api})();
 /*CLOUD-END*/
