@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Журнал авто">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<style>.tab.on{animation-duration:.26s!important}html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}body{overscroll-behavior-y:none}button,a,select,textarea,input{touch-action:manipulation}input,select,textarea{font-size:max(16px,1em)}@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}</style>
+<style>body.guiding .tab.on{animation:none!important}body #guide{transition-duration:.3s}body #guide .g-hole,body #guide .g-pulse{transition:transform .36s cubic-bezier(.22,.82,.25,1),width .36s cubic-bezier(.22,.82,.25,1),height .36s cubic-bezier(.22,.82,.25,1),border-radius .36s ease,opacity .25s ease}body #guide .g-dim{transition:clip-path .36s cubic-bezier(.22,.82,.25,1)}body #guide .g-body{transition-duration:.14s}@media(prefers-reduced-motion:reduce){body #guide .g-hole,body #guide .g-pulse,body #guide .g-dim{transition-duration:.01ms}}.tab.on{animation-duration:.26s!important}html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}body{overscroll-behavior-y:none}button,a,select,textarea,input{touch-action:manipulation}input,select,textarea{font-size:max(16px,1em)}@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}</style>
 <title>Журнал авто</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;500&family=Manrope:wght@300;400;600&display=swap">
 <style>
@@ -1767,6 +1767,7 @@ function rebuildStage(){
   if(!stage||!thumbs)return;
   const was=cur;
   stage.querySelectorAll(".scene").forEach(el=>el.remove());
+  const anchor=back&&back.parentNode===stage?back:stage.firstChild;
   thumbs.innerHTML="";
   SCENES.forEach((sc,i)=>{
     const s=document.createElement("div");s.className="scene"+(i===was||(!was&&!i)?" on":"");
@@ -1782,7 +1783,7 @@ function rebuildStage(){
       hs.querySelector("button").onclick=()=>zoom(i,j);
       cam.appendChild(hs);
     });
-    s.appendChild(cam);stage.insertBefore(s,back||stage.firstChild);
+    s.appendChild(cam);stage.insertBefore(s,anchor);
     const t=document.createElement("button");t.className="th"+(i===was||(!was&&!i)?" on":"");
     t.setAttribute("aria-label",sc.t||("Фото "+(i+1)));
     t.innerHTML='<img alt="" src="'+(IMGS[i]||"")+'">';
@@ -2159,22 +2160,11 @@ function renderGuideStep(){
     if(tip){if(s.tip){tip.hidden=false;tip.textContent=s.tip}else{tip.hidden=true;tip.textContent=""}}
     if(body)body.classList.remove("swap");
   };
-  if(body){body.classList.add("swap");setTimeout(paint,140)}else paint();
-  const tabChanged=s.tab&&s.tab!==_gLastTab;
+  if(body){body.classList.add("swap");setTimeout(paint,90)}else paint();
+  document.body.classList.add("guiding");
   if(s.tab)goTab(s.tab);
-  // рамка едет плавно к новой цели (transition на transform)
-  const wait=tabChanged?160:40;
-  _gTimer=setTimeout(()=>{
-    _gRaf=requestAnimationFrame(()=>{
-      let el=guideTarget(s.sel);
-      if(el&&s.sel&&s.sel.indexOf("nav")<0){
-        try{el.scrollIntoView({block:"nearest",behavior:"smooth"})}catch(e){}
-        setTimeout(()=>placeSpotlight(guideTarget(s.sel),s.pad,s.radius),120);
-      }else{
-        placeSpotlight(el,s.pad,s.radius);
-      }
-    });
-  },wait);
+  const place=()=>{const el=guideTarget(s.sel);if(el&&s.sel&&s.sel.indexOf("nav")<0){try{el.scrollIntoView({block:"nearest",behavior:"auto"})}catch(e){}}placeSpotlight(guideTarget(s.sel),s.pad,s.radius)};
+  _gRaf=requestAnimationFrame(()=>{_gRaf=requestAnimationFrame(place)});
 }
 function showGuide(){if(document.getElementById("cloudAuth")){setTimeout(showGuide,800);return}
   const g=$("#guide");if(!g)return;
@@ -2186,7 +2176,7 @@ function showGuide(){if(document.getElementById("cloudAuth")){setTimeout(showGui
 }
 function hideGuide(){
   const g=$("#guide");if(!g)return;
-  markGuideSeen();
+  markGuideSeen();document.body.classList.remove("guiding");
   clearTimeout(_gTimer);cancelAnimationFrame(_gRaf);
   g.classList.remove("in");
   const hole=$("#gHole"),pulse=$("#gPulse");
