@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Журнал авто">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<style>html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}body{overscroll-behavior-y:none}button,a,select,textarea,input{touch-action:manipulation}input,select,textarea{font-size:max(16px,1em)}@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}</style>
+<style>.tab.on{animation-duration:.26s!important}html{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}body{overscroll-behavior-y:none}button,a,select,textarea,input{touch-action:manipulation}input,select,textarea{font-size:max(16px,1em)}@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}</style>
 <title>Журнал авто</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;500&family=Manrope:wght@300;400;600&display=swap">
 <style>
@@ -599,7 +599,7 @@ body.rd .thumbs,body.rd .panel.intro{animation:rise 1.2s .7s cubic-bezier(.2,.8,
 </div></div></section>
 <section class="tab" id="t-car"><div class="pg"><h2 class="pt">Авто</h2><div class="sub">Нажми на значение, и оно скопируется</div>
 <div class="card"><div id="info"></div></div>
-<div class="card"><h3>Своё поле</h3><div class="dg2"><input class="srch" id="fl" placeholder="Название"><input class="srch" id="fv" placeholder="Значение"></div><button class="btn" id="fadd" style="margin-top:12px">Добавить</button></div>
+<div class="card" style="display:none"><h3>Своё поле</h3><div class="dg2"><input class="srch" id="fl" placeholder="Название"><input class="srch" id="fv" placeholder="Значение"></div><button class="btn" id="fadd" style="margin-top:12px">Добавить</button></div>
 <div class="card" id="carEditCard">
 <div class="ce-head"><h3>Паспорт машины</h3><button type="button" class="ce-edit-btn" id="ceToggle">Изменить</button></div>
 <div class="sm" style="margin-bottom:10px">Нажми на строку — скопировать</div>
@@ -1141,7 +1141,7 @@ mic.addEventListener("click",e=>{e.preventDefault()});
 /*CLOUD-BEGIN*/
 var Cloud=(()=>{
 const ON=!!(DB_CONFIG.enabled&&DB_CONFIG.url&&DB_CONFIG.anonKey),AL="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const K={key:"carjournal_key",ack:"carjournal_key_ack",ts:"carjournal_cloudts"+SFX,pm:"carjournal_phmap"+SFX,pp:"carjournal_phpend"+SFX};
+const K={key:"carjournal_key",ack:"carjournal_key_ack",ts:"carjournal_cloudts"+SFX,pm:"carjournal_phmap"+SFX,pp:"carjournal_phpend"+SFX,force:"carjournal_phforce"+SFX,join:"carjournal_join"};
 let key=null,err=false,pherr=false,busy=false,ph={have:0,total:0},q=Promise.resolve(),mt=0;
 const lget=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lset=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const jget=(k,d)=>{try{return JSON.parse(lget(k))||d}catch(e){return d}};
@@ -1165,9 +1165,11 @@ const doc={async set(o){
  if(cs&&cs.v&&(cs.ts||0)>lastTs()&&cs.ts!==mine.ts&&union(mine,cs,lastTs())){const have=new Set(S.added.map(x=>x.id));mine.added.forEach(x=>{if(!have.has(x.id))S.added.push(x)});refresh()}
  await put(CAR,{p_state:mine});lset(K.ts,String(mine.ts||Date.now()));err=false;ui_status()}};
 async function sync(){
- const loc=loadSetupMeta(),r=await row(CAR);
- if(r&&r.setup&&r.setup.done){if(!(loc&&loc.done)){lset(SETUP_KEY,JSON.stringify(r.setup));location.reload();return}}
- else if(loc&&loc.done)await put(CAR,{p_setup:loc});
+ const loc=loadSetupMeta(),r=await row(CAR),rev=o=>(o&&+o.rev)||0,join=lget(K.join)==="1";
+ if(r&&r.setup&&r.setup.done){
+  if(!(loc&&loc.done)||join||rev(r.setup)>rev(loc)){lset(K.join,"");lset(SETUP_KEY,JSON.stringify(r.setup));lset(K.force,"1");location.reload();return}
+  if(rev(loc)>=rev(r.setup))await pushMeta(loc)}
+ else if(loc&&loc.done)await pushMeta(loc);
  const cr=await row("_cars"),cl=cr&&cr.state&&cr.state.list||[],m=new Map(cl.map(c=>[c.id,c]));
  if(lget(CARS_KEY))getCars().forEach(c=>m.set(c.id,c));
  const u=[...m.values()];if(u.length&&JSON.stringify(u)!==lget(CARS_KEY))lset(CARS_KEY,JSON.stringify(u));
@@ -1182,15 +1184,21 @@ async function sync(){
 const mark=(k,t)=>{const m=jget(K.pm,{});m[k]=t;lset(K.pm,JSON.stringify(m))},setPend=a=>lset(K.pp,JSON.stringify([...new Set(a)]));
 async function up(k,d){if(d.length>3.5e6)d=await recompressDataUrl(d,1100,.6);const t=await rpc("journal_photo_put",{p_key:key,p_car:CAR,p_photo:k,p_data:d});mark(k,t);setPend(jget(K.pp,[]).filter(x=>x!==k))}
 async function down(k){const g=await rpc("journal_photo_get",{p_key:key,p_car:CAR,p_photo:k}),r=Array.isArray(g)&&g[0];if(!r||!r.data)return false;await storePhoto(k,r.data,true);mark(k,r.updated_at);return true}
+async function pushMeta(o){
+ if(!o.rev){o.rev=Date.now();lset(SETUP_KEY,JSON.stringify(o))}
+ await put(CAR,{p_setup:o});
+ for(const s of o.scenes||[]){let d=null;try{d=await loadPhoto(s.key)}catch(e){}if(d)await up(s.key,d)}}
 async function photos(){
  const meta=loadSetupMeta(),sc=(meta&&meta.scenes)||[];ph={have:0,total:sc.length};pherr=false;if(!sc.length)return;
- const list=(await rpc("journal_photo_list",{p_key:key,p_car:CAR}))||[],rem=new Map(list.map(r=>[r.photo_key,r])),pend=new Set(jget(K.pp,[]));let pulled=false;
+ const list=(await rpc("journal_photo_list",{p_key:key,p_car:CAR}))||[],rem=new Map(list.map(r=>[r.photo_key,r])),pend=new Set(jget(K.pp,[]));let pulled=false;const force=lget(K.force)==="1";
  for(const s of sc){const k=s.key,r=rem.get(k);let loc=null;try{loc=await loadPhoto(k)}catch(e){}
   try{
-   if(loc&&(!r||pend.has(k))){await up(k,loc);ph.have++}
+   if(force&&r){if(await down(k)){pulled=true;ph.have++}}
+   else if(loc&&(!r||pend.has(k))){await up(k,loc);ph.have++}
    else if(r&&!loc){if(await down(k)){pulled=true;ph.have++}}
-   else if(r&&loc){const rec=jget(K.pm,{})[k];if(rec&&Date.parse(r.updated_at)>Date.parse(rec)){if(await down(k))pulled=true}else if(!rec)mark(k,r.updated_at);ph.have++}
+   else if(r&&loc)ph.have++
   }catch(e){pherr=true;console.warn("photo",k,e)}}
+ if(force&&!pherr)lset(K.force,"");
  ui_status();
  if(pulled){let done=true;try{done=sessionStorage.getItem("carjournal_phr")==="1";sessionStorage.setItem("carjournal_phr","1")}catch(e){}if(!done)location.reload()}}
 /* интерфейс */
@@ -1204,7 +1212,7 @@ async function connect(raw,o){
  msg("Ищем журнал…");
  try{if(!(await row(CAR,k))&&!(await row("_cars",k)))return msg("Журнал по этому ключу не найден. Проверь ключ.")}catch(e){return msg("Нет связи с облаком")}
  if(key&&!confirm("Подключить журнал по этому ключу? Данные этого устройства объединятся с ним."))return;
- setKey(k);lset(K.ack,"1");lset(K.ts,"0");lset(K.pm,"{}");lset(K.pp,"[]");dbDoc=null;o.remove();init()}
+ setKey(k);lset(K.ack,"1");lset(K.ts,"0");lset(K.pm,"{}");lset(K.pp,"[]");lset(K.join,"1");dbDoc=null;o.remove();init()}
 function welcome(){
  const o=modal('<div id="caA"><h3>Журнал авто</h3><p>Траты, фото и узлы хранятся в облаке и доступны с любого устройства. Пароль придумывать не нужно: у тебя будет личный ключ.</p><ol><li><i>1</i><span><b>Ключ создаётся сам.</b> Это длинный код вместо пароля.</span></li><li><i>2</i><span><b>Сохрани его</b> в Заметки или менеджер паролей.</span></li><li><i>3</i><span><b>По ключу</b> журнал открывается на новом телефоне или после очистки браузера.</span></li></ol><button class="btn" id="caNew">Создать новый журнал</button><button class="gh" id="caHave">У меня уже есть ключ</button></div><div id="caB" style="display:none"><h3>Ввод ключа</h3><p>Вставь ключ, который сохранял раньше. Менеджер паролей может подставить его сам.</p><form id="caForm" autocomplete="on"><input type="text" name="username" value="car-journal" autocomplete="username" readonly tabindex="-1" style="position:absolute;opacity:0;height:1px;width:1px;pointer-events:none"><input id="caIn" type="password" name="password" autocomplete="current-password" placeholder="Ключ восстановления" spellcheck="false" autocapitalize="characters"><div class="ca-msg" id="caMsg"></div><button class="btn" type="submit">Подключить журнал</button></form><button class="gh" id="caBack">Назад</button></div>');
  if(!o)return;
@@ -1240,7 +1248,7 @@ const flush=()=>{if(ON&&key&&dbDoc&&S.ts>lastTs())push()};
 const status=()=>!ON?"Облако не подключено.":!key?"Облако: нужен ключ восстановления.":"Облако: <b>включено</b>"+(err?" · <b>последняя синхронизация не удалась</b>":" · данные синхронизируются сами")+(ph.total?" · фото сцен в облаке: <b>"+ph.have+" из "+ph.total+"</b>"+(pherr?" (есть ошибки)":""):"")+". Ключ восстановления — в «Ключ и облако».";
 const api={init,status,push,
  open(){if(!ON)return toast("Облако не подключено");key?manage(false):welcome()},
- meta(o){if(!ON||!key||!dbDoc||!o||!o.done)return;clearTimeout(mt);mt=setTimeout(()=>put(CAR,{p_setup:o}).catch(()=>{err=true}),800)},
+ meta(o){if(!ON||!key||!dbDoc||!o||!o.done)return;o.rev=Date.now();lset(SETUP_KEY,JSON.stringify(o));clearTimeout(mt);mt=setTimeout(()=>pushMeta(o).catch(()=>{err=true}),800)},
  cars(a){if(!ON||!key||!dbDoc)return;put("_cars",{p_state:{list:a}}).catch(()=>{err=true})},
  photo(k,d){if(!ON)return;setPend(jget(K.pp,[]).concat(k));if(!key||!dbDoc)return;q=q.then(()=>up(k,d)).then(()=>{pherr=false;ui_status()}).catch(e=>{pherr=true;console.warn("photo",e)})}};
 const b=$("#cloudBtn");if(b)b.onclick=api.open;
@@ -2057,18 +2065,14 @@ const wl=$("#wl");
 
 /* —— first-run guide —— */
 const GUIDE_STEPS=[
-{t:"Добро пожаловать",text:"Это журнал работ и трат по машине. Коротко покажем, где что лежит — займёт меньше минуты.",tip:"В любой момент можно нажать «Пропустить».",tab:"home",sel:null,pad:0,ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>'},
-{t:"Главная",text:"Нижняя панель — пять разделов. Сейчас «Главная»: фото машины и метки узлов.",tip:"Сначала всегда смотри на панель внизу — по ней удобно ориентироваться.",tab:"home",sel:'#nav button[data-t="home"]',pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>'},
-{t:"Фото и узлы",text:"На снимке — живые метки. Нажми на точку: камера подлетит, снизу откроется список трат по этому узлу.",tip:"Свайп вниз по списку — к общему виду. Ракурс меняй миниатюрами под фото.",tab:"home",sel:"#stage",pad:10,radius:22,ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>'},
-{t:"Список",text:"Раздел «Список» — сюда заносится каждая покупка и работа.",tip:null,tab:"list",sel:'#nav button[data-t="list"]',pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/></svg>'},
-{t:"Новая запись",text:"Введи название и сумму — или удержи микрофон и продиктуй. Перед сохранением можно поправить категорию и дату.",tip:"Записи старше месяца нельзя удалить — так история не теряется.",tab:"list",sel:"#t-list .card",pad:8,radius:22,ico:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'},
-{t:"Работа мастера",text:"Работа — отдельная запись, не точка на фото. Добавляется кнопкой или вместе с запчастью.",tip:"Формат «ГРМ 13000 + работа 10000» разобьётся на две связанные записи. Сумма может быть 0 ₽.",tab:"list",sel:"#nw",pad:10,radius:16,ico:'<svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'},
-{t:"Траты",text:"Раздел «Траты» — сводка: сколько ушло, по узлам и крупные покупки.",tip:null,tab:"stats",sel:'#nav button[data-t="stats"]',pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>'},
-{t:"Сводка",text:"Смотри итог за всё время или по месяцам. Категория «Работа мастеров» учитывается в деньгах, но на фото не показывается.",tip:null,tab:"stats",sel:"#t-stats .hero, #hero",pad:8,radius:22,ico:'<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg>'},
-{t:"Впереди",text:"Раздел «Впереди» — чеклист того, что ещё планируешь сделать.",tip:null,tab:"plan",sel:'#nav button[data-t="plan"]',pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2.5 4 2.5 4H5"/></svg>'},
-{t:"Планы",text:"Добавил задачу — отметил выполненное. Удобно держать здесь «ВКГ», сайлентблоки и другие идеи.",tip:null,tab:"plan",sel:"#t-plan .plan-card, #t-plan .card",pad:8,radius:22,ico:'<svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>'},
-{t:"Авто",text:"Раздел «Авто» — паспорт машины и сохранность данных.",tip:null,tab:"car",sel:'#nav button[data-t="car"]',pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 17v-5l2-5h10l2 5v5M5 17h14M7.5 17v2M16.5 17v2M7 12h10"/></svg>'},
-{t:"Данные",text:"Нажми на строку — значение скопируется. Внизу: скачать копию-файл и восстановить из файла.",tip:"Автосохранение уже включено. Файл-копию иногда стоит скачать на всякий случай.",tab:"car",sel:"#safeCard",pad:8,radius:20,ico:'<svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>'}
+{t:"Добро пожаловать",text:"Журнал работ и трат по машине. Покажем главное за минуту.",tip:"Можно пропустить в любой момент.",tab:"home",sel:null,pad:0,radius:22,ico:'<svg viewBox="0 0 24 24"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg>'},
+{t:"Фото и узлы",text:"На фото — метки узлов. Нажми на точку: откроется список трат по этому узлу.",tip:"Ракурс меняй миниатюрами под фото.",tab:"home",sel:"#stage",pad:10,radius:22,ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>'},
+{t:"Новая запись",text:"Введи название и сумму или продиктуй голосом. Работа мастера — отдельная запись, сумма может быть 0 ₽.",tip:"Записи старше месяца удалить нельзя — история не теряется.",tab:"list",sel:"#t-list .card",pad:8,radius:22,ico:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'},
+{t:"Траты",text:"Сводка: сколько ушло всего, по месяцам и по узлам.",tip:null,tab:"stats",sel:"#nav button[data-t=\"stats\"]",pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>'},
+{t:"Впереди",text:"Чеклист того, что ещё планируешь сделать.",tip:null,tab:"plan",sel:"#nav button[data-t=\"plan\"]",pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2.5 4 2.5 4H5"/></svg>'},
+{t:"Авто",text:"Паспорт машины, свои фото с узлами и сохранность данных.",tip:null,tab:"car",sel:"#nav button[data-t=\"car\"]",pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 17v-5l2-5h10l2 5v5M5 17h14M7.5 17v2M16.5 17v2M7 12h10"/></svg>'},
+{t:"Свои фото и узлы",text:"Здесь можно заменить фото, добавить ракурсы и расставить узлы. Изменения сразу уходят в облако.",tip:"Узлы привязаны к фото: меняешь снимок — проверь метки.",tab:"car",sel:"#sceneEditList",pad:8,radius:20,ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>'},
+{t:"Ключ и облако",text:"Журнал хранится в облаке. Сохрани ключ восстановления (кнопка «Ключ и облако»): по нему всё вернётся на новом телефоне.",tip:"Без ключа вернуть данные нельзя.",tab:"car",sel:"#safeCard",pad:8,radius:20,ico:'<svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>'},
 ];
 let guideStep=0,_gRaf=0,_gTimer=0,_gLastTab=null;
 function guideSeen(){try{return localStorage.getItem(GUIDE_KEY)==="1"}catch(e){return false}}
@@ -2172,7 +2176,7 @@ function renderGuideStep(){
     });
   },wait);
 }
-function showGuide(){
+function showGuide(){if(document.getElementById("cloudAuth")){setTimeout(showGuide,800);return}
   const g=$("#guide");if(!g)return;
   guideStep=0;_gLastTab=null;
   g.classList.remove("in");g.classList.add("prep");g.style.display="block";
