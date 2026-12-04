@@ -715,7 +715,7 @@ const mob=()=>innerWidth<900,NS="http://www.w3.org/2000/svg";
 
 let cur=0,zoomed=false,timer=null;
 SCENES.forEach((sc,i)=>{
- const s=document.createElement("div");s.className="scene"+(i?"":" on");
+ const s=document.createElement("div");s.className="scene"+(i?"":" on");s.dataset.i=i;
  const cam=document.createElement("div");cam.className="cam idle";
  cam.innerHTML='<img alt="" src="'+IMGS[i]+'">';
  sc.h.forEach((h,j)=>{
@@ -729,7 +729,7 @@ SCENES.forEach((sc,i)=>{
  s.appendChild(cam);stage.insertBefore(s,stage.firstChild);
  const t=document.createElement("button");t.className="th"+(i?"":" on");t.setAttribute("aria-label",sc.t);t.innerHTML='<img alt="" src="'+IMGS[i]+'">';t.onclick=()=>show(i);thumbs.appendChild(t);
 });
-const scenes=()=>[...stage.querySelectorAll(".scene")].reverse();
+const scenes=()=>[...stage.querySelectorAll(".scene")].sort((a,b)=>(+a.dataset.i||0)-(+b.dataset.i||0));
 const camOf=i=>{const s=scenes()[i];return s?s.querySelector(".cam"):null};
 
 const NMAP={lights:["li"],engine:["en"],cooling:["co"],brakes:["br"],susp:["su"],wheels:["wh"],body:["bo"],paint:["bo"],int:["in"],drive:["dr"],exh:["en"],el:["el"],au:["au"],gl:["gl"],ac:["ac"],fuel:["fu"],steer:["st"],ins:["is"]};
@@ -1141,7 +1141,7 @@ mic.addEventListener("click",e=>{e.preventDefault()});
 /*CLOUD-BEGIN*/
 var Cloud=(()=>{
 const ON=!!(DB_CONFIG.enabled&&DB_CONFIG.url&&DB_CONFIG.anonKey),AL="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const K={key:"carjournal_key",ack:"carjournal_key_ack",ts:"carjournal_cloudts"+SFX,pm:"carjournal_phmap"+SFX,pp:"carjournal_phpend"+SFX,force:"carjournal_phforce"+SFX,join:"carjournal_join"};
+const K={key:"carjournal_key",ack:"carjournal_key_ack",ts:"carjournal_cloudts"+SFX,pm:"carjournal_phmap"+SFX,pp:"carjournal_phpend"+SFX,force:"carjournal_phforce"+SFX,join:"carjournal_join",next:"carjournal_key_next"};
 let key=null,err=false,pherr=false,busy=false,ph={have:0,total:0},q=Promise.resolve(),mt=0;
 const lget=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lset=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const jget=(k,d)=>{try{return JSON.parse(lget(k))||d}catch(e){return d}};
@@ -1163,7 +1163,7 @@ const refresh=()=>{rebuild();renderNotes();renderInfo();renderMileage();applyMil
 const doc={async set(o){
  const mine=JSON.parse(o.s),r=await row(CAR),cs=r&&r.state;
  if(cs&&cs.v&&(cs.ts||0)>lastTs()&&cs.ts!==mine.ts&&union(mine,cs,lastTs())){const have=new Set(S.added.map(x=>x.id));mine.added.forEach(x=>{if(!have.has(x.id))S.added.push(x)});refresh()}
- await put(CAR,{p_state:mine});lset(K.ts,String(mine.ts||Date.now()));err=false;ui_status()}};
+ await put(CAR,{p_state:mine});lset(K.ts,String(mine.ts||Date.now()));err=false;ui_status();clearTimeout(rcT);rcT=setTimeout(()=>receipts().catch(()=>{}),2500)}};
 async function sync(){
  const loc=loadSetupMeta(),r=await row(CAR),rev=o=>(o&&+o.rev)||0,join=lget(K.join)==="1";
  if(r&&r.setup&&r.setup.done){
@@ -1188,6 +1188,20 @@ async function pushMeta(o){
  if(!o.rev){o.rev=Date.now();lset(SETUP_KEY,JSON.stringify(o))}
  await put(CAR,{p_setup:o});
  for(const s of o.scenes||[]){let d=null;try{d=await loadPhoto(s.key)}catch(e){}if(d)await up(s.key,d)}}
+let rcT=0,rcBusy=false;
+const imgOk=d=>typeof d==="string"&&d.startsWith("data:image/");
+async function receipts(){
+ if(rcBusy||!ON||!key||!dbDoc)return;rcBusy=true;
+ try{
+  const list=(await rpc("journal_photo_list",{p_key:key,p_car:CAR}))||[],rem=new Set(list.map(r=>r.photo_key)),T=[];
+  (S.added||[]).forEach(x=>T.push(["rc:"+x.id,x]));Object.keys(S.edits||{}).forEach(i=>{if(S.edits[i])T.push(["re:"+i,S.edits[i]])});
+  let u=0,d=0,changed=false;
+  for(const [k,o] of T){
+   if(imgOk(o.photo)&&!rem.has(k)&&u<30){u++;try{await up(k,o.photo)}catch(e){pherr=true;console.warn("receipt up",e)}}
+   else if(!o.photo&&rem.has(k)&&d<30){d++;try{const g=await rpc("journal_photo_get",{p_key:key,p_car:CAR,p_photo:k}),r=g&&g[0];if(r&&imgOk(r.data)){o.photo=r.data;changed=true}}catch(e){console.warn("receipt down",e)}}
+  }
+  if(changed){try{writeIdb()}catch(e){}try{refresh()}catch(e){}}
+ }finally{rcBusy=false}}
 async function photos(){
  const meta=loadSetupMeta(),sc=(meta&&meta.scenes)||[];ph={have:0,total:sc.length};pherr=false;if(!sc.length)return;
  const list=(await rpc("journal_photo_list",{p_key:key,p_car:CAR}))||[],rem=new Map(list.map(r=>[r.photo_key,r])),pend=new Set(jget(K.pp,[]));let pulled=false;const force=lget(K.force)==="1";
@@ -1223,20 +1237,29 @@ function welcome(){
  $("#caNew").onclick=()=>{setKey(gen());lset(K.ack,"");o.remove();init()}}
 function manage(first){
  if(!key)return;
- const o=modal(first?'<h3>Сохрани ключ</h3><p>Без него журнал не вернуть на новом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button>'+(navigator.share?'<button class="gh" id="caShare">Отправить в Заметки…</button>':'')+'<p style="margin:6px 0 12px">Вставь ключ в Заметки или менеджер паролей, потом нажми «Готово».</p><button class="btn" id="caClose" disabled>Готово</button>':'<h3>Ключ и облако</h3><p>Этот ключ открывает журнал на любом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button><button class="gh" id="caClose">Закрыть</button><hr><p>Есть ключ с другого устройства? Вставь его сюда.</p><input id="caIn" type="text" placeholder="XXXX-XXXX-…" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="ca-msg" id="caMsg"></div><button class="gh" id="caUse">Подключить этот ключ</button>');
+ const o=modal(first?'<h3>Сохрани ключ</h3><p>Без него журнал не вернуть на новом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button>'+(navigator.share?'<button class="gh" id="caShare">Отправить в Заметки…</button>':'')+'<p style="margin:6px 0 12px">Вставь ключ в Заметки или менеджер паролей, потом нажми «Готово». Позже он всегда лежит в «Авто» → «Данные» → «Ключ и облако».</p><button class="btn" id="caClose" disabled>Готово</button>':'<h3>Ключ и облако</h3><p>Этот ключ открывает журнал на любом устройстве. Никому его не показывай.</p><div class="ca-key" id="caKey">'+fmt(key)+'</div><button class="btn" id="caCopy">Скопировать ключ</button><button class="gh" id="caClose">Закрыть</button><button class="gh" id="caRekey">Сменить ключ</button><hr><p>Есть ключ с другого устройства? Вставь его сюда.</p><input id="caIn" type="text" placeholder="XXXX-XXXX-…" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="ca-msg" id="caMsg"></div><button class="gh" id="caUse">Подключить этот ключ</button>');
  if(!o)return;
  const ok=()=>{const c=$("#caClose");if(c)c.disabled=false};
  $("#caCopy").onclick=async()=>{try{await navigator.clipboard.writeText(fmt(key));toast("Ключ скопирован")}catch(e){toast("Выдели ключ и скопируй")}ok()};
  const sh=$("#caShare");if(sh)sh.onclick=()=>{navigator.share({title:"Ключ журнала авто",text:fmt(key)}).then(ok).catch(()=>{})};
  $("#caClose").onclick=()=>{if(first)lset(K.ack,"1");o.remove()};
- const u=$("#caUse");if(u)u.onclick=()=>connect($("#caIn").value,o)}
+ const u=$("#caUse");if(u)u.onclick=()=>connect($("#caIn").value,o);const rk=$("#caRekey");if(rk)rk.onclick=rekey}
+async function resolveNext(){const nx=norm(lget(K.next));if(nx.length<24)return false;try{const ok=await row(CAR,nx)||await row("_cars",nx);if(ok)setKey(nx);lset(K.next,"");return !!ok}catch(e){return null}}
+async function rekey(){
+ if(!key)return;
+ if(!confirm("Сменить ключ? Старый перестанет работать, а на других устройствах нужно будет ввести новый."))return;
+ const nk=gen();lset(K.next,nk);
+ let r=true;try{await rpc("journal_rekey",{p_old:key,p_new:nk})}catch(e){r=await resolveNext();if(r===false){toast("Не удалось сменить ключ");return}if(r===null){toast("Нет связи. Ключ уточнится при следующем открытии");return}}
+ if(r===true){setKey(nk);lset(K.next,"")}
+ lset(K.ack,"");const m=$("#cloudAuth");if(m)m.remove();toast("Ключ изменён: сохрани новый");manage(true)}
 async function init(){
  if(!ON||busy)return;busy=true;
  try{
+  if(await resolveNext())lset(K.ack,"");
   const fromHash=!lget(K.key)&&hashKey(),k=norm(lget(K.key))||fromHash||"";
   if(k.length<24){key=null;ui_status();welcome();return}
   setKey(k);if(fromHash)lset(K.ack,"1");
-  try{await sync();await photos()}catch(e){err=true;console.warn("cloud",e);toast("Облако недоступно, данные пока только на этом устройстве")}
+  try{await sync();await photos();try{await receipts()}catch(e){console.warn("receipts",e)}}catch(e){err=true;console.warn("cloud",e);toast("Облако недоступно, данные пока только на этом устройстве")}
   ui_status();
   if(lget(K.ack)!=="1")setTimeout(()=>manage(true),900)
  }finally{busy=false}}
@@ -1246,7 +1269,7 @@ async function push(){clearTimeout(rt);if(!key||!dbDoc)return;
  catch(e){err=true;if(!failed){failed=true;toast("Нет связи: данные сохранены на устройстве")}rn++;rt=setTimeout(push,Math.min(60000,3000*2**rn));ui_status()}}
 const flush=()=>{if(ON&&key&&dbDoc&&S.ts>lastTs())push()};
 const status=()=>!ON?"Облако не подключено.":!key?"Облако: нужен ключ восстановления.":"Облако: <b>включено</b>"+(err?" · <b>последняя синхронизация не удалась</b>":" · данные синхронизируются сами")+(ph.total?" · фото сцен в облаке: <b>"+ph.have+" из "+ph.total+"</b>"+(pherr?" (есть ошибки)":""):"")+". Ключ восстановления — в «Ключ и облако».";
-const api={init,status,push,
+const api={init,status,push,receipts,rekey,
  open(){if(!ON)return toast("Облако не подключено");key?manage(false):welcome()},
  meta(o){if(!ON||!key||!dbDoc||!o||!o.done)return;o.rev=Date.now();lset(SETUP_KEY,JSON.stringify(o));clearTimeout(mt);mt=setTimeout(()=>pushMeta(o).catch(()=>{err=true}),800)},
  cars(a){if(!ON||!key||!dbDoc)return;put("_cars",{p_state:{list:a}}).catch(()=>{err=true})},
@@ -1770,7 +1793,7 @@ function rebuildStage(){
   const anchor=back&&back.parentNode===stage?back:stage.firstChild;
   thumbs.innerHTML="";
   SCENES.forEach((sc,i)=>{
-    const s=document.createElement("div");s.className="scene"+(i===was||(!was&&!i)?" on":"");
+    const s=document.createElement("div");s.className="scene"+(i===was||(!was&&!i)?" on":"");s.dataset.i=i;
     const cam=document.createElement("div");cam.className="cam idle";
     cam.innerHTML='<img alt="" src="'+(IMGS[i]||"")+'">';
     (sc.h||[]).forEach((h,j)=>{
@@ -2038,7 +2061,7 @@ async function hydrateCustomFromSetup(){
  }
  // Patch already-built stage if present
  try{
-  const sceneEls=[...document.querySelectorAll("#stage .scene")];
+  const sceneEls=[...document.querySelectorAll("#stage .scene")].sort((a,b)=>(+a.dataset.i||0)-(+b.dataset.i||0));
   const thumbEls=[...document.querySelectorAll("#thumbs .th")];
   SCENES.forEach((sc,i)=>{
     if(sceneEls[i]){const img=sceneEls[i].querySelector("img");if(img&&IMGS[i])img.src=IMGS[i];
@@ -2073,7 +2096,7 @@ const GUIDE_STEPS=[
 {t:"Впереди",text:"Чеклист того, что ещё планируешь сделать.",tip:null,tab:"plan",sel:"#nav button[data-t=\"plan\"]",pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2.5 4 2.5 4H5"/></svg>'},
 {t:"Авто",text:"Паспорт машины, свои фото с узлами и сохранность данных.",tip:null,tab:"car",sel:"#nav button[data-t=\"car\"]",pad:6,radius:18,ico:'<svg viewBox="0 0 24 24"><path d="M5 17v-5l2-5h10l2 5v5M5 17h14M7.5 17v2M16.5 17v2M7 12h10"/></svg>'},
 {t:"Свои фото и узлы",text:"Здесь можно заменить фото, добавить ракурсы и расставить узлы. Изменения сразу уходят в облако.",tip:"Узлы привязаны к фото: меняешь снимок — проверь метки.",tab:"car",sel:"#sceneEditList",pad:8,radius:20,ico:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>'},
-{t:"Ключ и облако",text:"Журнал хранится в облаке. Сохрани ключ восстановления (кнопка «Ключ и облако»): по нему всё вернётся на новом телефоне.",tip:"Без ключа вернуть данные нельзя.",tab:"car",sel:"#safeCard",pad:8,radius:20,ico:'<svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>'},
+{t:"Ключ и облако",text:"Ключ восстановления лежит здесь: «Авто» → «Данные» → «Ключ и облако». Сохрани его: по нему всё вернётся на новом телефоне.",tip:"Без ключа вернуть данные нельзя.",tab:"car",sel:"#cloudBtn",pad:10,radius:16,ico:'<svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>'},
 ];
 let guideStep=0,_gRaf=0,_gTimer=0,_gLastTab=null;
 function guideSeen(){try{return localStorage.getItem(GUIDE_KEY)==="1"}catch(e){return false}}
